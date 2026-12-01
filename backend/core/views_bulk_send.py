@@ -25,7 +25,24 @@ class BulkSendBatchViewSet(viewsets.ModelViewSet):
         
         explicit_farmer_ids = self.request.data.get('farmer_ids')
         if explicit_farmer_ids and isinstance(explicit_farmer_ids, list):
-            farmer_ids = [str(fid) for fid in explicit_farmer_ids]
+            import uuid
+            normalized_ids = []
+            for fid in explicit_farmer_ids:
+                raw_id = fid.get('id') if isinstance(fid, dict) else fid
+                if not raw_id:
+                    continue
+                try:
+                    normalized_ids.append(str(uuid.UUID(str(raw_id).strip())))
+                except (ValueError, TypeError, AttributeError):
+                    continue
+
+            farmers = Farmer.objects.filter(id__in=normalized_ids, status='Active')
+            if channel == 'WhatsApp':
+                farmers = farmers.exclude(opt_out_whatsapp=True)
+            elif channel == 'SMS':
+                farmers = farmers.exclude(opt_out_sms=True)
+
+            farmer_ids = [str(fid) for fid in farmers.values_list('id', flat=True).distinct()]
         else:
             filter_criteria = serializer.validated_data.get('filter_criteria', {})
             farmers = Farmer.objects.filter(status='Active')
@@ -46,15 +63,14 @@ class BulkSendBatchViewSet(viewsets.ModelViewSet):
             elif channel == 'SMS':
                 farmers = farmers.exclude(opt_out_sms=True)
                 
-            farmer_ids = list(farmers.values_list('id', flat=True))
+            farmer_ids = [str(fid) for fid in farmers.values_list('id', flat=True).distinct()]
             
         if user.role in [Role.CONTENT_ADMIN, Role.CONTENT_TEAM]:
-            from django.utils import timezone
             import datetime
             from django.db.models import Count
             from .models import ContentTeamSend, AppConfiguration
             
-            limit = AppConfiguration.get_config().content_admin_weekly_promotion_limit
+            limit = AppConfiguration.get_config().content_admin_weekly_promotion_limit or 2
             cutoff = timezone.now() - datetime.timedelta(days=7)
             
             over_limit_farmers = ContentTeamSend.objects.filter(
@@ -63,7 +79,8 @@ class BulkSendBatchViewSet(viewsets.ModelViewSet):
                 count=Count('id')
             ).filter(count__gte=limit).values_list('farmer_id', flat=True)
             
-            farmer_ids = [fid for fid in farmer_ids if fid not in over_limit_farmers]
+            over_limit_ids = {str(fid) for fid in over_limit_farmers}
+            farmer_ids = [fid for fid in farmer_ids if str(fid) not in over_limit_ids]
             
         batch = serializer.save(
             created_by_user=user,
@@ -82,8 +99,7 @@ class BulkSendBatchViewSet(viewsets.ModelViewSet):
             batch.save(update_fields=['send_status', 'sent_count'])
             return
 
-        from django.utils import timezone
-        today = timezone.now().date()
+        today = timezone.localdate()
         exec_date = batch.scheduled_start_date or today
         if exec_date <= today:
             try:

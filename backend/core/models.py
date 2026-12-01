@@ -458,7 +458,7 @@ class BulkSendBatch(models.Model):
     approval_status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     approved_by_user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='approved_batches')
     approval_timestamp = models.DateTimeField(null=True, blank=True)
-    send_status = models.CharField(max_length=20, choices=[('Pending', 'Pending'), ('InProgress', 'In Progress'), ('Completed', 'Completed')], default='Pending')
+    send_status = models.CharField(max_length=20, choices=[('Pending', 'Pending'), ('InProgress', 'In Progress'), ('Completed', 'Completed'), ('Failed', 'Failed')], default='Pending')
     sent_count = models.IntegerField(default=0)
     failed_count = models.IntegerField(default=0)
     

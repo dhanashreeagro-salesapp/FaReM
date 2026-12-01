@@ -138,7 +138,7 @@ export default function PromotionsManagement() {
                   <td className="font-mono">{batch.recipient_count}</td>
                   <td className="text-xs">{batch.frequency || 'Once'}</td>
                   <td>
-                    <span className={`badge ${['Completed'].includes(batch.send_status) ? 'badge-active' : ['Cancelled', 'Rejected'].includes(batch.send_status) ? 'badge-inactive' : 'badge-pending'}`}>
+                    <span className={`badge ${['Completed'].includes(batch.send_status) ? 'badge-active' : ['Cancelled', 'Rejected', 'Failed'].includes(batch.send_status) ? 'badge-inactive' : 'badge-pending'}`}>
                       {batch.send_status}
                     </span>
                   </td>

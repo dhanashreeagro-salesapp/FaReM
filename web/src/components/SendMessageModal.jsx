@@ -22,7 +22,7 @@ export default function SendMessageModal({ farmerIds, onClose, onSuccess, initia
 
   const { crop: filterCrop, stage: filterStage } = filters;
   
-  const justIds = robustFarmers.map(f => typeof f === 'object' ? f.id : f);
+  const justIds = (robustFarmers || farmerIds || []).map(f => (f && typeof f === 'object' ? f.id : f)).filter(Boolean);
   // Manual WhatsApp (wa.me) is reserved for Field Staff / Managers sending <= 5 items.
   // For Admin / Content Admin, all bulk campaigns are dispatched via backend API.
   const isManualWhatsApp = !isAdminOrContent && channel === 'WhatsApp' && scheduleMode === 'Immediate' && justIds.length <= 5 && typeof robustFarmers[0] === 'object';
@@ -73,7 +73,7 @@ export default function SendMessageModal({ farmerIds, onClose, onSuccess, initia
       const payload = {
         content: selectedPromo,
         channel: channel,
-        farmer_ids: farmerIds,
+        farmer_ids: justIds,
       };
       
       if (scheduleMode !== 'Immediate') {

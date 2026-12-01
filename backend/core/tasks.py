@@ -643,7 +643,7 @@ def check_overdue_visits_and_stage_transitions():
     
     config = AppConfiguration.get_config()
     threshold_days = config.visit_frequency_norm_days
-    today = timezone.now().date()
+    today = timezone.localdate()
     
     # 1. Check Overdue
     farmers = Farmer.objects.filter(status='Active').select_related('assigned_staff')
@@ -743,7 +743,7 @@ def process_scheduled_batches():
     from .models import BulkSendBatch
     from django.utils import timezone
     
-    today = timezone.now().date()
+    today = timezone.localdate()
     
     batches = BulkSendBatch.objects.filter(
         approval_status='Approved',
@@ -757,7 +757,7 @@ def process_scheduled_batches():
 
 @shared_task
 def execute_bulk_send_batch(batch_id):
-    from .models import BulkSendBatch
+    from .models import BulkSendBatch, Farmer, Role, ContentTeamSend, ActivityLog
     from django.utils import timezone
     import datetime
     try:
@@ -771,74 +771,81 @@ def execute_bulk_send_batch(batch_id):
         sent = 0
         failed = 0
         
-        # Gather text content or template
-        template_name = None
-        if batch.channel == 'WhatsApp':
-            template_name = batch.content.whatsapp_template
-        elif batch.channel == 'SMS':
-            template_name = batch.content.sms_template
-            
-        text_content = getattr(batch.content, 'title', 'New Promotion from Dhanashree Crop Solutions')
-        
-        from .models import Farmer, Role, ContentTeamSend
-        is_content_admin = batch.created_by_user.role in [Role.CONTENT_ADMIN, Role.CONTENT_TEAM]
-        
-        # Iterate over farmer_ids
-        for farmer_id in batch.farmer_ids:
-            try:
-                farmer = Farmer.objects.get(id=farmer_id)
-                succ = __send_notification__(batch.channel, farmer.primary_mobile, text_content, custom_template=template_name)
-                from .models import ActivityLog
-                from django.utils import timezone
-                now_dt = timezone.now()
-                ActivityLog.objects.create(
-                    farmer=farmer,
-                    logged_by_user=batch.created_by_user,
-                    activity_type=batch.channel,
-                    date=now_dt.date(),
-                    time=now_dt.time(),
-                    visit_purpose=f"Bulk {batch.channel} Promotion",
-                    notes=f"Campaign: {batch.content.title}. Status: {'Provider Accepted' if succ else 'Failed'}",
-                    sync_status='Synced'
-                )
-                if succ:
-                    sent += 1
-                    if is_content_admin:
-                        ContentTeamSend.objects.create(
-                            farmer=farmer,
-                            content=batch.content,
-                            sent_by_user=batch.created_by_user,
-                            channel=batch.channel
-                        )
-                else:
-                    failed += 1
-            except Farmer.DoesNotExist:
-                failed += 1
-            
-        batch.sent_count += sent
-        batch.failed_count += failed
-        
-        if batch.frequency == 'Once' or not batch.frequency:
-            batch.send_status = 'Completed'
-        else:
-            today = timezone.now().date()
-            if batch.frequency == 'Daily':
-                next_date = today + datetime.timedelta(days=1)
-            elif batch.frequency == 'Weekly':
-                next_date = today + datetime.timedelta(days=7)
-            else:
-                next_date = today + datetime.timedelta(days=1)
+        try:
+            # Gather text content or template
+            template_name = None
+            if batch.channel == 'WhatsApp':
+                template_name = batch.content.whatsapp_template
+            elif batch.channel == 'SMS':
+                template_name = batch.content.sms_template
                 
-            batch.next_execution_date = next_date
+            text_content = getattr(batch.content, 'title', 'New Promotion from Dhanashree Crop Solutions')
+            is_content_admin = bool(
+                batch.created_by_user and batch.created_by_user.role in [Role.CONTENT_ADMIN, Role.CONTENT_TEAM]
+            )
             
-            if batch.scheduled_end_date and next_date > batch.scheduled_end_date:
+            # Iterate over farmer_ids
+            for raw_farmer_id in (batch.farmer_ids or []):
+                farmer_id = raw_farmer_id.get('id') if isinstance(raw_farmer_id, dict) else raw_farmer_id
+                try:
+                    farmer = Farmer.objects.get(id=farmer_id)
+                    succ = __send_notification__(batch.channel, farmer.primary_mobile, text_content, custom_template=template_name)
+                    now_dt = timezone.now()
+                    ActivityLog.objects.create(
+                        farmer=farmer,
+                        logged_by_user=batch.created_by_user,
+                        activity_type=batch.channel,
+                        date=now_dt.date(),
+                        time=now_dt.time(),
+                        visit_purpose=f"Bulk {batch.channel} Promotion",
+                        notes=f"Campaign: {batch.content.title}. Status: {'Provider Accepted' if succ else 'Failed'}",
+                        sync_status='Synced'
+                    )
+                    if succ:
+                        sent += 1
+                        batch.sent_count += 1
+                        if is_content_admin:
+                            ContentTeamSend.objects.create(
+                                farmer=farmer,
+                                content=batch.content,
+                                sent_by_user=batch.created_by_user,
+                                channel=batch.channel
+                            )
+                    else:
+                        failed += 1
+                        batch.failed_count += 1
+                except Exception as e:
+                    print(f"Bulk send failed for farmer {farmer_id} in batch {batch_id}: {e}")
+                    failed += 1
+                    batch.failed_count += 1
+                batch.save(update_fields=['sent_count', 'failed_count'])
+                
+            if batch.frequency == 'Once' or not batch.frequency:
                 batch.send_status = 'Completed'
             else:
-                batch.send_status = 'Pending'
+                today = timezone.localdate()
+                if batch.frequency == 'Daily':
+                    next_date = today + datetime.timedelta(days=1)
+                elif batch.frequency == 'Weekly':
+                    next_date = today + datetime.timedelta(days=7)
+                else:
+                    next_date = today + datetime.timedelta(days=1)
+                    
+                batch.next_execution_date = next_date
                 
-        batch.save(update_fields=['sent_count', 'failed_count', 'send_status', 'next_execution_date'])
-        
-        return {"status": "success", "sent": sent, "failed": failed}
+                if batch.scheduled_end_date and next_date > batch.scheduled_end_date:
+                    batch.send_status = 'Completed'
+                else:
+                    batch.send_status = 'Pending'
+                    
+            batch.save(update_fields=['sent_count', 'failed_count', 'send_status', 'next_execution_date'])
+            
+            return {"status": "success", "sent": sent, "failed": failed}
+        except Exception as e:
+            print(f"Bulk send batch {batch_id} failed: {e}")
+            batch.send_status = 'Failed'
+            batch.save(update_fields=['sent_count', 'failed_count', 'send_status'])
+            return {"status": "failed", "error": str(e), "sent": sent, "failed": failed}
     except BulkSendBatch.DoesNotExist:
         return {"status": "failed", "error": "Batch not found"}
 

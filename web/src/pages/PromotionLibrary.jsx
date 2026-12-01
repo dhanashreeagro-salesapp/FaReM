@@ -1547,7 +1547,7 @@ export default function PromotionLibrary({ readOnly = false, embedded = false })
           onClose={() => setWhatsappModalData(null)}
           onSuccess={() => {
             setWhatsappModalData(null);
-            alert('WhatsApp campaign scheduled/sent successfully!');
+            alert('Campaign queued! Check Promotions Management for delivery status.');
           }}
         />
       )}
