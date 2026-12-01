@@ -571,6 +571,7 @@ def __send_notification__(channel, mobile_number, text_content, custom_template=
                 }
                 resp = requests.post(vendor_url, json=payload, headers=headers, timeout=12)
                 success = resp.status_code in [200, 201, 202]
+                print(f"[WhatsApp Vendor URL] to={wa_phone} template={template_name} status={resp.status_code} body={resp.text[:500]}", flush=True)
             elif config.interakt_api_key:
                 headers = {
                     'Authorization': f'Basic {config.interakt_api_key}',
@@ -588,6 +589,9 @@ def __send_notification__(channel, mobile_number, text_content, custom_template=
                 }
                 resp = requests.post("https://api.interakt.ai/v1/public/message/", json=payload, headers=headers, timeout=10)
                 success = resp.status_code in [200, 201, 202]
+                print(f"[WhatsApp Interakt] to={mobile_clean} template={template_name} status={resp.status_code} body={resp.text[:500]}", flush=True)
+            else:
+                print(f"[WhatsApp] Skipped for {mobile_clean}: AppConfiguration.interakt_api_key is empty", flush=True)
 
         elif channel == 'SMS':
             if getattr(config, 'active_sms_provider', 'STPL') == 'STPL' and config.stpl_api_key:
