@@ -7,6 +7,7 @@ import syncService from '../services/syncService';
 export default function PromotionFarmerSelectModal({ promo, onClose, onConfirmSelection, singleSelect = false, channel = 'WhatsApp' }) {
   const [farmers, setFarmers] = useState([]);
   const [selectedIds, setSelectedIds] = useState([]);
+  const [selectedFarmersById, setSelectedFarmersById] = useState({});
   const [search, setSearch] = useState('');
   const [selectedVillage, setSelectedVillage] = useState('');
   const [selectedTaluka, setSelectedTaluka] = useState('');
@@ -151,20 +152,41 @@ export default function PromotionFarmerSelectModal({ promo, onClose, onConfirmSe
   };
 
   const toggleSelect = (id) => {
+    const farmerObj = filteredFarmers.find(f => f.id === id) || farmers.find(f => f.id === id) || serverResults.find(f => f.id === id);
     if (singleSelect) {
-      setSelectedIds(prev => (prev.includes(id) ? [] : [id]));
+      const removing = selectedIds.includes(id);
+      setSelectedIds(removing ? [] : [id]);
+      setSelectedFarmersById(removing || !farmerObj ? {} : { [id]: farmerObj });
     } else {
-      setSelectedIds(prev => 
-        prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+      const removing = selectedIds.includes(id);
+      setSelectedIds(prev =>
+        removing ? prev.filter(x => x !== id) : [...prev, id]
       );
+      setSelectedFarmersById(prev => {
+        const next = { ...prev };
+        if (removing) {
+          delete next[id];
+        } else if (farmerObj) {
+          next[id] = farmerObj;
+        }
+        return next;
+      });
     }
   };
 
   const toggleAll = () => {
     if (selectedIds.length === filteredFarmers.length) {
       setSelectedIds([]);
+      setSelectedFarmersById({});
     } else {
       setSelectedIds(filteredFarmers.map(f => f.id));
+      setSelectedFarmersById(prev => {
+        const next = { ...prev };
+        filteredFarmers.forEach(f => {
+          if (f && f.id) next[f.id] = f;
+        });
+        return next;
+      });
     }
   };
 
@@ -172,8 +194,13 @@ export default function PromotionFarmerSelectModal({ promo, onClose, onConfirmSe
     if (selectedIds.length === 0) {
       return alert('Please select at least one farmer to send the promotion.');
     }
-    const allAvailable = [...farmers, ...serverResults];
-    const chosen = allAvailable.filter(f => selectedIds.includes(f.id));
+    const byId = new Map();
+    [...farmers, ...serverResults].forEach(f => {
+      if (f && f.id) byId.set(f.id, f);
+    });
+    const chosen = selectedIds
+      .map(id => selectedFarmersById[id] || byId.get(id))
+      .filter(Boolean);
     onConfirmSelection(chosen);
   };
 
