@@ -544,13 +544,21 @@ def __send_notification__(channel, mobile_number, text_content, custom_template=
     try:
         mobile_clean = str(mobile_number).replace('+91', '').replace('+', '')
         if channel == 'WhatsApp':
-            # Check configured vendor WhatsApp URL in AppConfiguration (e.g. Auurum Digital / WhatsApp Cloud API)
-            vendor_url = config.interakt_api_key
+            # Combine AppConfiguration fields:
+            # - cloudinary_url: Auurum Digital / WhatsApp Cloud API endpoint URL (https://...)
+            # - interakt_api_key: Provider API key (sent in 'apikey' header for Auurum, or Basic auth for Interakt)
+            # - interakt_template_name: Default WhatsApp template name
+            api_key = (config.interakt_api_key or '').strip()
+            vendor_url = (config.cloudinary_url or '').strip()
             template_name = custom_template or config.interakt_template_name or 'agriamigo_advisory_recommendation'
-            if vendor_url and 'http' in vendor_url:
+
+            if vendor_url.startswith('http') or api_key.startswith('http'):
+                target_url = vendor_url if vendor_url.startswith('http') else api_key
                 # Phone format: 91 prefix without plus
                 wa_phone = f"91{mobile_clean[-10:]}" if len(mobile_clean) >= 10 else mobile_clean
                 headers = {'Content-Type': 'application/json'}
+                if api_key and not api_key.startswith('http'):
+                    headers['apikey'] = api_key
                 payload = {
                     "messaging_product": "whatsapp",
                     "recipient_type": "individual",
@@ -569,12 +577,12 @@ def __send_notification__(channel, mobile_number, text_content, custom_template=
                         ]
                     }
                 }
-                resp = requests.post(vendor_url, json=payload, headers=headers, timeout=12)
+                resp = requests.post(target_url, json=payload, headers=headers, timeout=12)
                 success = resp.status_code in [200, 201, 202]
-                print(f"[WhatsApp Vendor URL] to={wa_phone} template={template_name} status={resp.status_code} body={resp.text[:500]}", flush=True)
-            elif config.interakt_api_key:
+                print(f"[WhatsApp Vendor URL] to={wa_phone} template={template_name} has_apikey={'apikey' in headers} status={resp.status_code} body={resp.text[:500]}", flush=True)
+            elif api_key:
                 headers = {
-                    'Authorization': f'Basic {config.interakt_api_key}',
+                    'Authorization': f'Basic {api_key}',
                     'Content-Type': 'application/json'
                 }
                 payload = {
