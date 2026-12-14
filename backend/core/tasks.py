@@ -533,7 +533,14 @@ def create_audit_log_async(entity_type, entity_id, field_changed, old_value, new
         action_type=action_type
     )
 
-def __send_notification__(channel, mobile_number, text_content, custom_template=None):
+def _clean_wa_param(val, fallback='-'):
+    if isinstance(val, list):
+        val = ', '.join(str(x).strip() for x in val if x is not None and str(x).strip())
+    text = str(val or '').replace('\r', ' ').replace('\n', ' ').replace('\t', ' ').strip()
+    return (text[:1024] if text else fallback)
+
+
+def __send_notification__(channel, mobile_number, text_content, custom_template=None, body_params=None):
     from .models import AppConfiguration
     config = AppConfiguration.get_config()
     success = False
@@ -559,6 +566,7 @@ def __send_notification__(channel, mobile_number, text_content, custom_template=
                 headers = {'Content-Type': 'application/json'}
                 if api_key and not api_key.startswith('http'):
                     headers['apikey'] = api_key
+                params_list = body_params if body_params is not None else [text_content[:1024]]
                 payload = {
                     "messaging_product": "whatsapp",
                     "recipient_type": "individual",
@@ -571,7 +579,7 @@ def __send_notification__(channel, mobile_number, text_content, custom_template=
                             {
                                 "type": "body",
                                 "parameters": [
-                                    {"type": "text", "text": text_content[:1024]}
+                                    {"type": "text", "text": _clean_wa_param(p)} for p in params_list
                                 ]
                             }
                         ]
@@ -792,6 +800,19 @@ def execute_bulk_send_batch(batch_id):
                 template_name = batch.content.sms_template
                 
             text_content = getattr(batch.content, 'title', 'New Promotion from Dhanashree Crop Solutions')
+            wa_body_params = None
+            if batch.channel == 'WhatsApp':
+                wa_body_params = [
+                    _clean_wa_param(getattr(batch.content, 'title', ''), fallback='Promotion'),
+                    _clean_wa_param(getattr(batch.content, 'file_url', '')),
+                    _clean_wa_param(getattr(batch.content, 'whatsapp_template', '')),
+                    _clean_wa_param(getattr(batch.content, 'category', '')),
+                    _clean_wa_param(getattr(batch.content, 'target_stages', [])),
+                    ".",
+                    ".",
+                    "Team Dhanashree",
+                    "8956084307",
+                ]
             is_content_admin = bool(
                 batch.created_by_user and batch.created_by_user.role in [Role.CONTENT_ADMIN, Role.CONTENT_TEAM]
             )
@@ -801,7 +822,13 @@ def execute_bulk_send_batch(batch_id):
                 farmer_id = raw_farmer_id.get('id') if isinstance(raw_farmer_id, dict) else raw_farmer_id
                 try:
                     farmer = Farmer.objects.get(id=farmer_id)
-                    succ = __send_notification__(batch.channel, farmer.primary_mobile, text_content, custom_template=template_name)
+                    succ = __send_notification__(
+                        batch.channel,
+                        farmer.primary_mobile,
+                        text_content,
+                        custom_template=template_name,
+                        body_params=wa_body_params,
+                    )
                     now_dt = timezone.now()
                     ActivityLog.objects.create(
                         farmer=farmer,
