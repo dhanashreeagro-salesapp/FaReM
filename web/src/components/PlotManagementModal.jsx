@@ -1,11 +1,22 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Map, Plus, Save, ChevronLeft, Calendar, DollarSign, Activity, Navigation, Search, Layers, Eye, EyeOff } from 'lucide-react';
-import { MapContainer, TileLayer, Polygon, useMapEvents, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Polygon, Marker, useMapEvents, useMap } from 'react-leaflet';
+import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import api from '../services/api';
 import * as turf from '@turf/turf';
 import { getAll, putItem, bulkPut, getVal } from '../utils/db';
 import { offlineQueue } from '../utils/offlineQueue';
+
+const plotVertexPinIcon = L.divIcon({
+  className: '',
+  html: `<svg width="24" height="32" viewBox="0 0 24 32" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 3px rgba(0,0,0,0.65));">
+    <path d="M12 1C5.925 1 1 5.925 1 12c0 8.25 11 19 11 19s11-10.75 11-19c0-6.075-4.925-11-11-11z" fill="#FF5722" stroke="#FFFFFF" stroke-width="2.2"/>
+    <circle cx="12" cy="12" r="4" fill="#FFFFFF"/>
+  </svg>`,
+  iconSize: [24, 32],
+  iconAnchor: [12, 32],
+});
 
 function LocationSelector({ setPolygonPoints, polygonPoints }) {
   useMapEvents({
@@ -14,7 +25,21 @@ function LocationSelector({ setPolygonPoints, polygonPoints }) {
     },
   });
 
-  return polygonPoints.length > 0 ? <Polygon positions={polygonPoints} color="blue" /> : null;
+  if (polygonPoints.length === 0) return null;
+
+  return (
+    <>
+      <Polygon positions={polygonPoints} color="blue" />
+      {polygonPoints.map((point, idx) => (
+        <Marker
+          key={`${idx}-${point[0]}-${point[1]}`}
+          position={point}
+          icon={plotVertexPinIcon}
+          interactive={false}
+        />
+      ))}
+    </>
+  );
 }
 
 function MapController({ center }) {
